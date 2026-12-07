@@ -2,6 +2,13 @@
 
 Give it a bug report and a codebase. It indexes the code, reproduces the bug, delegates to sub-agents, patches, verifies against the tests, gets a fresh-eyes review, and **stops by itself** with a report. Nobody touches the keyboard.
 
+## Read first
+- **[STUDY_GUIDE.md](STUDY_GUIDE.md)**: how the system works, the safety rules, results, demo script and judge Q&A
+- [PLAN.md](PLAN.md): HTTP contract and event schema
+- [docs/CHALLENGE_ANALYSIS.md](docs/CHALLENGE_ANALYSIS.md): why we picked the Fix-It challenge
+- [docs/JUDGE_TRICKS_AND_PLAN.md](docs/JUDGE_TRICKS_AND_PLAN.md): traps the judges may use, for each challenge
+- [docs/FIXIT_STRATEGY.md](docs/FIXIT_STRATEGY.md): how the bugs are made and how we planned to win
+
 ## Run it (demo laptop)
 ```powershell
 pip install -r requirements.txt
