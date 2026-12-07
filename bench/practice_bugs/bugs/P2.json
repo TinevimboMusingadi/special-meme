@@ -1,0 +1,16 @@
+{
+ "id": "P2",
+ "title": "Sales after midnight appear in yesterday's report",
+ "report": "**Ticket #4471 - Vendor support**\n**Reported by:** Mai Chipo, Rufaro Park Tuckshop (vendor V-ROSE)\n\nMy sales between midnight and 2 a.m. are showing in the report for the day before. For example, I sold a\ntoken at 00:30 on 4 November (Harare time) and it is in the 3 November report. My float does not balance.\n\nOur times are Harare time (CAT, UTC+2). Some of our machines send times with \"Z\" (UTC) and some send\ntimes with no zone at all (those are already Harare time).\n",
+ "patch": [
+  {
+   "file": "tokenshop/timeutil.py",
+   "find": "CAT = timezone(timedelta(hours=2), \"CAT\")",
+   "replace": "CAT = timezone(timedelta(hours=0), \"CAT\")"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_P2.py",
+  "code": "import unittest\nfrom datetime import date\n\nfrom tokenshop.timeutil import business_day\n\n\nclass BugP2(unittest.TestCase):\n    def test_after_midnight_harare(self):\n        self.assertEqual(business_day(\"2026-11-04T00:30:00+02:00\"), date(2026, 11, 4))\n"
+ }
+}

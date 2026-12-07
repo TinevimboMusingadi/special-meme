@@ -1,0 +1,21 @@
+{
+ "id": "P1",
+ "title": "ZiG sales lose a cent when converted to USD",
+ "report": "**From:** Revenue office, Chiedza Power\n**Subject:** USD totals are a few cents short\n\nHi team,\n\nSince last week's release the USD totals for ZiG sales are a little bit too low. Example: a customer\npaid ZiG 100.35 when the rate was 27. That is US$3.7166..., which we always round to US$3.72 (half up,\nto the cent). The system shows US$3.71. It happens on many sales, so the month total is short by a few dollars.\n\nPlease fix the rounding. Do not change how USD sales are handled.\n",
+ "patch": [
+  {
+   "file": "tokenshop/money.py",
+   "find": "from decimal import Decimal, ROUND_HALF_UP\n",
+   "replace": "from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP  # noqa: F401\n"
+  },
+  {
+   "file": "tokenshop/money.py",
+   "find": "return to_decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)",
+   "replace": "return to_decimal(x).quantize(CENT, rounding=ROUND_DOWN)"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_P1.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.money import zig_to_usd\n\n\nclass BugP1(unittest.TestCase):\n    def test_zig_rounds_half_up(self):\n        self.assertEqual(zig_to_usd(\"100.35\", \"27\"), Decimal(\"3.72\"))\n"
+ }
+}

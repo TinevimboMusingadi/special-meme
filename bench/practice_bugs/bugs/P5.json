@@ -1,0 +1,16 @@
+{
+ "id": "P5",
+ "title": "Second token in a month gives too many units",
+ "report": "**Ticket #4502 - Customer complaint escalated**\n\nA customer in Chiedza Township bought US$10 of electricity twice this month. On the second purchase he got\n104.44 kWh. Our engineer says this is wrong: he had already used up the cheap block, so the second\npurchase should be charged at the higher block prices. The meter had already bought 180 kWh this month,\nso US$10 should give 74.28 kWh (20 kWh at block 2, the rest at block 3).\n\nThe first purchase of the month looks right.\n",
+ "patch": [
+  {
+   "file": "tokenshop/tariff.py",
+   "find": "        room = None if limit is None else limit - used\n",
+   "replace": "        room = limit\n"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_P5.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.tariff import units_for_amount\n\n\nclass BugP5(unittest.TestCase):\n    def test_second_purchase_uses_higher_blocks(self):\n        self.assertEqual(units_for_amount(\"10\", 180), Decimal(\"74.28\"))\n"
+ }
+}

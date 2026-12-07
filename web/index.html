@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untouched · unattended fix-it agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script>
+  try { var t = localStorage.getItem('untouched.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+</head>
+<body>
+<div id="app">
+  <!-- ============ TOP BAR ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M10 11v6a6 6 0 0 0 12 0v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-name">Untouched</span>
+      <span class="chip chip-ghost" id="modeChip" hidden>Demo replay</span>
+    </div>
+    <div class="folder-path" id="folderPath" title="">No folder open</div>
+    <div class="top-right">
+      <div class="model-chips" id="modelChips"></div>
+      <div class="timer" id="timer" title="Elapsed">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4l2.5 2M9 3h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span id="timerText">00:00.0</span>
+      </div>
+      <div class="status-pill" id="statusPill" data-status="IDLE"><span class="dot"></span><span id="statusText">IDLE</span></div>
+      <button class="icon-btn" id="themeToggle" title="Toggle light / dark" aria-label="Toggle theme">
+        <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="run-btn" id="runBtn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>
+        <span id="runBtnText">Run unattended</span>
+      </button>
+    </div>
+  </header>
+  <div class="handsoff" id="handsoff" hidden>
+    <span class="pulse-dot"></span>
+    <strong>Hands off.</strong>&nbsp;The agent is running unattended. Nobody is touching the keyboard.
+    <span class="handsoff-agent" id="handsoffAgent"></span>
+  </div>
+
+  <main class="panes">
+    <!-- ============ LEFT: EXPLORER ============ -->
+    <aside class="pane pane-left">
+      <div class="pane-head"><span>Explorer</span></div>
+      <form class="open-form" id="openForm" autocomplete="off">
+        <input id="openPath" type="text" spellcheck="false" placeholder="Path to a project folder…">
+        <button type="submit" class="btn btn-sm" id="openBtn">Open</button>
+      </form>
+      <div class="index-stats" id="indexStats"><span class="muted">Open a folder to index it</span></div>
+      <div class="index-bar" id="indexBar"><i></i></div>
+      <div class="tree" id="tree"></div>
+      <div class="pane-head sub"><span>Bugs</span><span class="count" id="bugCount">0</span></div>
+      <div class="bugs" id="bugs"></div>
+    </aside>
+
+    <!-- ============ CENTER: AGENT ============ -->
+    <section class="pane pane-center">
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-tab="agent">
+          <svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.6L20 10l-4.6 3.6L17 20l-5-3.2L7 20l1.6-6.4L4 10l5.8-1.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+          Agent
+        </button>
+      </div>
+      <div class="center-body">
+        <div class="agent-view" id="agentView">
+          <div class="rail" id="rail"></div>
+          <div class="feed-wrap" id="feedWrap">
+            <div class="feed" id="feed">
+              <div class="empty" id="emptyState">
+                <div class="empty-mark">
+                  <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 11v6a6 6 0 0 0 12 0v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </div>
+                <h2>Pick a bug, press <em>Run unattended</em>, step away.</h2>
+                <p>The orchestrator plans, then delegates to a Scout, a Fixer and a Reviewer. Guards are enforced in code: tests stay locked, the diff stays small, and a probe must run after the last edit.</p>
+              </div>
+            </div>
+          </div>
+          <button class="jump-btn" id="jumpBtn" hidden>Jump to latest ↓</button>
+        </div>
+        <div class="code-view" id="codeView" hidden>
+          <div class="code-head" id="codeHead"></div>
+          <div class="code-scroll" id="codeScroll"><pre class="code" id="code"></pre></div>
+        </div>
+      </div>
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="composer-top">
+          <select id="bugSelect" title="Pick an existing bug"><option value="">Pick an existing bug…</option></select>
+          <span class="or">or describe a new one</span>
+          <button type="button" class="link-btn" id="toggleTest">+ test code</button>
+        </div>
+        <input id="bugTitle" type="text" placeholder="Bug title, e.g. Second token in a month gives too many units">
+        <div class="composer-row">
+          <textarea id="bugReport" rows="2" placeholder="Describe the bug as a customer or engineer would…"></textarea>
+          <button type="submit" class="btn btn-primary" id="addBugBtn">Add bug</button>
+        </div>
+        <textarea id="bugTest" class="mono" rows="4" hidden placeholder="Optional failing test (unittest / pytest)…"></textarea>
+      </form>
+    </section>
+
+    <!-- ============ RIGHT: EVIDENCE ============ -->
+    <aside class="pane pane-right">
+      <div class="pane-head"><span>Evidence</span></div>
+      <div class="evidence">
+        <section class="card" id="diffCard">
+          <div class="card-head"><span class="card-title">Diff</span><span class="diff-meta" id="diffMeta">no edits yet</span></div>
+          <div class="diff" id="diff"><div class="placeholder">The Fixer's patch appears here, line by line.</div></div>
+        </section>
+
+        <section class="card" id="testsCard">
+          <div class="card-head"><span class="card-title">Tests</span><span class="muted mono" id="testsCmd"></span></div>
+          <div class="tests-top">
+            <div class="tests-count"><span id="testsPassed">–</span><span class="slash">/</span><span id="testsTotal">–</span></div>
+            <div class="tests-check" id="testsCheck">
+              <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="23" fill="none"/><path d="M15 27l7 7 15-16" fill="none"/></svg>
+            </div>
+          </div>
+          <div class="tests-bar"><i id="testsBarFill"></i></div>
+          <div class="tests-label muted" id="testsLabel">not run yet</div>
+          <ul class="failing" id="failing"></ul>
+        </section>
+
+        <section class="card" id="guardsCard">
+          <div class="card-head"><span class="card-title">Guards</span><span class="muted">enforced in code</span></div>
+          <ul class="guards" id="guards"></ul>
+        </section>
+
+        <section class="card" id="usageCard">
+          <div class="card-head"><span class="card-title">Usage</span><span class="muted mono" id="usageTotal">$0.0000</span></div>
+          <table class="usage"><thead><tr><th>Model</th><th>Calls</th><th>Tokens in / out</th><th>Cost</th></tr></thead><tbody id="usageBody"><tr class="muted-row"><td colspan="4">no model calls yet</td></tr></tbody></table>
+        </section>
+
+        <section class="card report" id="reportCard" hidden>
+          <div class="report-status" id="reportStatus">FIXED</div>
+          <div class="report-grid">
+            <div><label>Root cause</label><p id="reportRoot"></p></div>
+            <div><label>Summary</label><p id="reportSummary"></p></div>
+            <div class="report-meta"><span>Elapsed <b id="reportElapsed"></b></span><span>Cost <b id="reportCost"></b></span><span>Attempts <b id="reportAttempts"></b></span></div>
+          </div>
+          <button class="btn btn-primary btn-wide" id="applyBtn">Apply fix to project</button>
+          <div class="apply-msg muted" id="applyMsg"></div>
+        </section>
+      </div>
+    </aside>
+  </main>
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

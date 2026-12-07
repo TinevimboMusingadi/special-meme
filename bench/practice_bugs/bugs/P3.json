@@ -1,0 +1,16 @@
+{
+ "id": "P3",
+ "title": "Import fails for files saved from Excel",
+ "report": "**Subject:** URGENT - upload error for Mutare vendors\n\nWhen vendors save the sales file from Excel (CSV UTF-8) the import stops with:\n\n    tokenshop.records.FormatError: missing columns: sale_id\n\nThe file looks fine in Notepad and the sale_id column is there. Files from our own app import fine.\nAbout 40 vendors use Excel, so their sales are missing from today's report.\n",
+ "patch": [
+  {
+   "file": "tokenshop/records.py",
+   "find": "with open(path, encoding=\"utf-8-sig\") as f:",
+   "replace": "with open(path, encoding=\"utf-8\") as f:"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_P3.py",
+  "code": "import os\nimport tempfile\nimport unittest\n\nfrom tokenshop.records import read_sales\n\n\nclass BugP3(unittest.TestCase):\n    def test_excel_file_with_bom(self):\n        with tempfile.TemporaryDirectory() as d:\n            p = os.path.join(d, \"excel.csv\")\n            with open(p, \"w\", encoding=\"utf-8-sig\") as f:\n                f.write(\"sale_id,meter_no,timestamp,amount,currency,vendor_id\\n\")\n                f.write(\"TK-7,37000000002,2026-11-03T08:15:00+02:00,2.00,USD,V-1\\n\")\n            self.assertEqual(read_sales(p)[0].sale_id, \"TK-7\")\n"
+ }
+}

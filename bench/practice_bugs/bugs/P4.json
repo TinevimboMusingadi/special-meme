@@ -1,0 +1,16 @@
+{
+ "id": "P4",
+ "title": "Duplicate token sales counted twice",
+ "report": "**From:** Finance (Bulawayo office)\n**Subject:** Daily totals too high\n\nThe daily report for 5 November shows US$340 more than the bank. I found the cause: some vendor machines\nresend a sale after a network error, and the resent record has the same sale ID but in small letters or with\na space at the end, e.g. `TK-0091` and `tk-0091 `. The report counts both. We only want the first one.\n",
+ "patch": [
+  {
+   "file": "tokenshop/dedupe.py",
+   "find": "    return sale_id.strip().upper()",
+   "replace": "    return sale_id"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_P4.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.dedupe import remove_duplicates\nfrom tokenshop.records import Sale\n\n\nclass BugP4(unittest.TestCase):\n    def test_case_and_space_duplicates(self):\n        a = Sale(\"TK-0091\", \"37000000002\", \"2026-11-05T08:00:00+02:00\", Decimal(\"20\"), \"USD\", \"V\")\n        b = Sale(\"tk-0091 \", \"37000000002\", \"2026-11-05T08:01:00+02:00\", Decimal(\"20\"), \"USD\", \"V\")\n        self.assertEqual(len(remove_duplicates([a, b])), 1)\n"
+ }
+}
