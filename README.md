@@ -82,3 +82,13 @@ python -I bench/grade_hidden.py bench/codebase2
 ```
 On CAIMEX with small-model-first routing: **6/6 fixed, 6/6 pass hidden tests**. Every fix ran on deepseek-v4-1-flash
 and gemini-4-neon only reviewed. Each bug took 20 to 83 s and cost about $0.02 to $0.11; all six cost about $0.23.
+
+## Full regression (CAIMEX, latest code, 2026-12-07)
+| Set | Fixed + verified | Hidden tests | Cost |
+|---|---|---|---|
+| P1 to P5 (practice) | 5/5 | n/a | $0.12 |
+| R1 to R8 (rehearsal, tokenshop) | 8/8 | 8/8 | $0.27 |
+| K1 to K6 (kombifare, a different codebase) | 6/6 | 6/6 | $0.21 |
+| **Total** | **19/19** | **14/14** | **$0.60** |
+
+The small model (deepseek-v4-1-flash) made every fix. gemini-4-neon reviewed each one and rejected the first patch on R6 and K3, after which the fixes were moved to the root cause. Bugs took 15 to 70 s each.
