@@ -65,12 +65,20 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
         bus.emit("phase", name="BASELINE", status="start")
         base = ws.run_tests()
         ctx.emit_tests("orchestrator", base)
+        repro_mode = False
         if base.get("ok"):
-            bus.emit("phase", name="BASELINE", status="ok", detail="suite already green")
-            state["status"] = "ALREADY_PASSING"
-            state["summary"] = "The test suite already passes before any change; nothing was patched."
-            return _finish(bus, run_dir, bug, state, usage, t0, models)
-        bus.emit("phase", name="BASELINE", status="fail", detail="%d failing" % (base["failed"] + base["errors"]))
+            if len(report.strip()) < 40:
+                bus.emit("phase", name="BASELINE", status="ok", detail="suite already green")
+                state["status"] = "ALREADY_PASSING"
+                state["summary"] = "The test suite already passes and the report has no example to reproduce; nothing was patched."
+                return _finish(bus, run_dir, bug, state, usage, t0, models)
+            # No failing test (e.g. a bug typed into the UI): reproduce from the report first.
+            repro_mode = True
+            bus.emit("phase", name="BASELINE", status="ok", detail="suite green: no failing test, reproduce from the report")
+            bus.emit("message", agent="orchestrator", role="say",
+                     text="No test fails yet. The Fixer must first reproduce the report's example with a failing probe, then fix it.")
+        else:
+            bus.emit("phase", name="BASELINE", status="fail", detail="%d failing" % (base["failed"] + base["errors"]))
         test_files, files = agents.suspect_files(ctx, base)
 
         # PLAN
@@ -101,6 +109,11 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
                         "Failing tests: %s\nSuspect source files: %s\nTest output tail:\n%s\n\nStart now." % (
                             sanitize.wrap_report(report), brief, scout_notes or "-", ", ".join(base["failing"][:10]),
                             ", ".join(files), base["tail"][-1800:]))
+        if repro_mode:
+            fixer_prompt += ("\n\nIMPORTANT: no existing test fails for this bug. Before editing, call `probe` with asserts "
+                             "built from the report's concrete example and confirm they FAIL on the current code (that "
+                             "reproduces the bug). Then fix the source, run_tests (all must still pass), and probe again "
+                             "with the same asserts plus edge cases until they pass. Do not write files in tests/.")
 
         # FIX cascade
         bus.emit("phase", name="FIX", status="start")

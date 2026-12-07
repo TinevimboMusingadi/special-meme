@@ -1,0 +1,20 @@
+{
+ "id": "R4",
+ "title": "ZiG sales added to the USD total without conversion",
+ "report": "**From:** Finance\n\nOn 6 November one vendor sold ZiG 270 of tokens (rate 27). The daily report USD total went up by US$270 instead of US$10. USD sales look right.\n",
+ "patch": [
+  {
+   "file": "tokenshop/report.py",
+   "find": "row[\"usd\"] += usd",
+   "replace": "row[\"usd\"] += s.amount"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R4.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import date\nfrom tokenshop.records import Sale\nfrom tokenshop.report import daily_report\n\nclass BugR4(unittest.TestCase):\n    def test_zig_converted(self):\n        a = Sale('A', '37000000002', '2026-11-06T10:00:00+02:00', Decimal('270'), 'ZIG', 'V')\n        r = daily_report([a], Decimal('27'))\n        self.assertEqual(r[date(2026, 11, 6)]['usd'], Decimal('10.00'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R4.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import date\nfrom tokenshop.records import Sale\nfrom tokenshop.report import daily_report\n\nclass HiddenR4(unittest.TestCase):\n    def test_mixed(self):\n        a = Sale('A', '37000000002', '2026-11-06T10:00:00+02:00', Decimal('100.35'), 'ZIG', 'V')\n        b = Sale('B', '37000000002', '2026-11-06T11:00:00+02:00', Decimal('2.675'), 'USD', 'V')\n        r = daily_report([a, b], Decimal('27'))\n        self.assertEqual(r[date(2026, 11, 6)]['usd'], Decimal('6.40'))\n"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "id": "R2",
+ "title": "Token shown with digits repeated",
+ "report": "**Ticket #4610**\n\nThe receipt shows the token as 12345-56789-90123-34567-7890 instead of five groups of four (1234-5678-9012-3456-7890). Customers type the extra digits and the meter rejects the token.\n",
+ "patch": [
+  {
+   "file": "tokenshop/token.py",
+   "find": "t[i:i + 4] for i",
+   "replace": "t[i:i + 5] for i"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R2.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.token import format_token\n\nclass BugR2(unittest.TestCase):\n    def test_groups(self):\n        self.assertEqual(format_token('12345678901234567890'), '1234-5678-9012-3456-7890')\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R2.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.token import format_token\n\nclass HiddenR2(unittest.TestCase):\n    def test_spaces(self):\n        self.assertEqual(format_token('0000 1111 2222 3333 4444'), '0000-1111-2222-3333-4444')\n    def test_length(self):\n        with self.assertRaises(ValueError):\n            format_token('123')\n"
+ }
+}

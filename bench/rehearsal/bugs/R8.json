@@ -1,0 +1,17 @@
+{
+ "id": "R8",
+ "title": "Files with capital-letter headers are rejected (no test yet)",
+ "report": "**From:** Gweru office\n\nFiles from the new accounting package have headers in capitals: `SALE_ID,METER_NO,TIMESTAMP,AMOUNT,CURRENCY,VENDOR_ID`. The import fails with `FormatError: missing columns: sale_id, meter_no, timestamp, amount, currency, vendor_id`, although every column is there.\n",
+ "patch": [
+  {
+   "file": "tokenshop/records.py",
+   "find": "header = [h.strip().lower() for h",
+   "replace": "header = [h.strip() for h"
+  }
+ ],
+ "visible_test": null,
+ "hidden_test": {
+  "file": "tests/test_hidden_R8.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.records import parse_text, FormatError\n\nclass HiddenR8(unittest.TestCase):\n    def test_mixed(self):\n        s = parse_text(' Sale_Id ,Meter_No,Timestamp,Amount,Currency,Vendor_Id\\nTK-1,37000000002,2026-11-03T08:00:00+02:00,1.00,usd,V\\n')\n        self.assertEqual(s[0].currency, 'USD')\n    def test_missing_still_detected(self):\n        with self.assertRaises(FormatError):\n            parse_text('SALE_ID,METER_NO\\nA,B\\n')\n"
+ }
+}

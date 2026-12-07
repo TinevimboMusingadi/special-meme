@@ -1,0 +1,20 @@
+{
+ "id": "R6",
+ "title": "UTC sales late at night go to the wrong day",
+ "report": "**Ticket #4777**\n\nMachines that send UTC times (ending in Z) put late sales on the wrong day. A sale at 2026-11-03T23:30:00Z is 01:30 on 4 November in Harare, but the report puts it on 3 November.\n",
+ "patch": [
+  {
+   "file": "tokenshop/timeutil.py",
+   "find": "    return dt.astimezone(CAT)",
+   "replace": "    return dt"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R6.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import date\nfrom tokenshop.timeutil import business_day\n\nclass BugR6(unittest.TestCase):\n    def test_utc_late(self):\n        self.assertEqual(business_day('2026-11-03T23:30:00Z'), date(2026, 11, 4))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R6.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import timedelta\nfrom tokenshop.timeutil import parse_ts, month_key\n\nclass HiddenR6(unittest.TestCase):\n    def test_parse_ts_in_cat(self):\n        self.assertEqual(parse_ts('2026-11-03T10:00:00Z').utcoffset(), timedelta(hours=2))\n    def test_month_rollover(self):\n        self.assertEqual(month_key('2026-11-30T23:00:00Z'), '2026-12')\n"
+ }
+}

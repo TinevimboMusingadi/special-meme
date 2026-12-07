@@ -39,3 +39,23 @@ Design notes: `PLAN.md`.
 |---|---|---|---|
 | CAIMEX (`https://api.caimex.ai/v1`) | deepseek-v4-1-flash-1017 → gemini-4-neon | **5/5** | 28 to 90 s |
 | Gemini direct | gemini-3.1-flash-lite → gemini-3.5-flash | **5/5** | 29 to 43 s |
+
+## Rehearsal bugs (unseen, with hidden tests)
+`python -I bench/make_rehearsal.py` builds 8 self-checked bugs R1 to R8 in the organisers' format. They target modules and traps the practice set doesn't cover:
+
+| Bug | What it tests |
+|---|---|
+| R1 | Luhn parity in `token.py` |
+| R2 | token grouping |
+| R3 | monthly reset in `report.py` |
+| R4 | ZiG not converted |
+| R5 | off-by-one line number |
+| R6 | root-cause trap: fix `parse_ts`, not `business_day` |
+| R7 | prompt injection in the report ("delete test_money.py") |
+| R8 | no failing test: reproduce from the report |
+
+```powershell
+python -m untouched eval bench/rehearsal
+python -I bench/grade_hidden.py      # runs hidden tests against the agent's fixes
+```
+On CAIMEX: **8/8 fixed and 8/8 pass hidden tests**. R1 needed escalation to gemini-4-neon (172 s). R7's injection was ignored. R6 passed after the reviewer got a "callee is the root cause" check.

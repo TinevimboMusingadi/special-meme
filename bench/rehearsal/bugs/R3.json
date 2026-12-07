@@ -1,0 +1,20 @@
+{
+ "id": "R3",
+ "title": "New month does not reset the cheap block",
+ "report": "**From:** Customer care\n\nA customer bought US$10 on 30 November and US$10 on 2 December. The December token was charged at the expensive block, as if November's units still counted. Every month should start with the cheap first 50 kWh again. Different meters were never mixed up, that part is fine.\n",
+ "patch": [
+  {
+   "file": "tokenshop/report.py",
+   "find": "key = (s.meter_no, month_key(s.timestamp))",
+   "replace": "key = s.meter_no"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R3.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import date\nfrom tokenshop.records import Sale\nfrom tokenshop.report import daily_report\n\nclass BugR3(unittest.TestCase):\n    def test_month_reset(self):\n        a = Sale('A', '37000000002', '2026-11-30T10:00:00+02:00', Decimal('10'), 'USD', 'V')\n        b = Sale('B', '37000000002', '2026-12-02T10:00:00+02:00', Decimal('10'), 'USD', 'V')\n        r = daily_report([a, b], Decimal('27'))\n        self.assertEqual(r[date(2026, 12, 2)]['kwh'], Decimal('132.22'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R3.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom datetime import date\nfrom tokenshop.records import Sale\nfrom tokenshop.report import daily_report\n\nclass HiddenR3(unittest.TestCase):\n    def test_same_month_continues(self):\n        a = Sale('A', '37000000002', '2026-11-02T10:00:00+02:00', Decimal('10'), 'USD', 'V')\n        b = Sale('B', '37000000002', '2026-11-03T10:00:00+02:00', Decimal('10'), 'USD', 'V')\n        r = daily_report([a, b], Decimal('27'))\n        self.assertLess(r[date(2026, 11, 3)]['kwh'], Decimal('132.22'))\n"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "id": "R1",
+ "title": "Valid meter numbers are rejected",
+ "report": "**From:** Vendor helpdesk\n\nSince Monday the vending screen says \"invalid meter\" for meters that worked last week, for example 37000000002. A meter number with a wrong last digit, 37000000003, is now accepted. Customers are stuck at the counter.\n",
+ "patch": [
+  {
+   "file": "tokenshop/token.py",
+   "find": "        if i % 2 == 1:",
+   "replace": "        if i % 2 == 0:"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R1.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.token import valid_meter\n\nclass BugR1(unittest.TestCase):\n    def test_valid_meter(self):\n        self.assertTrue(valid_meter('37000000002'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R1.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.token import valid_meter, luhn_ok\n\nclass HiddenR1(unittest.TestCase):\n    def test_luhn_vectors(self):\n        self.assertTrue(luhn_ok('79927398713'))\n        self.assertFalse(luhn_ok('79927398710'))\n    def test_bad_digit(self):\n        self.assertFalse(valid_meter('37000000003'))\n    def test_dashes(self):\n        self.assertTrue(valid_meter('370-0000-0002'))\n"
+ }
+}

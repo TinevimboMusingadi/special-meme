@@ -1,0 +1,20 @@
+{
+ "id": "R5",
+ "title": "Error messages point at the wrong line",
+ "report": "**From:** Mutare office\n\nWhen a file has a bad amount, the error names the wrong line. Our file had a typo on the first sale (line 2 in Notepad, under the header) but the error said `line 1: bad amount`. Line 1 is the header, so vendors look in the wrong place.\n",
+ "patch": [
+  {
+   "file": "tokenshop/records.py",
+   "find": "enumerate(reader, 2)",
+   "replace": "enumerate(reader, 1)"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_R5.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.records import parse_text, FormatError\n\nclass BugR5(unittest.TestCase):\n    def test_line_number(self):\n        with self.assertRaises(FormatError) as c:\n            parse_text('sale_id,meter_no,timestamp,amount,currency,vendor_id\\nTK-1,37000000002,2026-11-03T08:00:00+02:00,abc,USD,V\\n')\n        self.assertIn('line 2', str(c.exception))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_R5.py",
+  "code": "import unittest\nfrom decimal import Decimal\n\nfrom tokenshop.records import parse_text, FormatError\n\nclass HiddenR5(unittest.TestCase):\n    def test_third_row(self):\n        h = 'sale_id,meter_no,timestamp,amount,currency,vendor_id\\n'\n        ok = 'TK-1,37000000002,2026-11-03T08:00:00+02:00,1.00,USD,V\\n'\n        with self.assertRaises(FormatError) as c:\n            parse_text(h + ok + ok + 'TK-3,37000000002,2026-11-03T08:00:00+02:00,x,USD,V\\n')\n        self.assertIn('line 4', str(c.exception))\n"
+ }
+}
