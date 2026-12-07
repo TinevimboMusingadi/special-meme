@@ -32,4 +32,10 @@ Orchestrator (plain Python state machine: budgets, guards, stop rules)
   - Without it, it falls back to Gemini direct (`gemini-3.1-flash-lite` → `gemini-3.5-flash`).
   - Override with `UNTOUCHED_WORKER` / `UNTOUCHED_STRONG`.
 
-Design notes: `PLAN.md`. Practice result: P1 to P5 all fixed on the first attempt, about 30 to 43 s each, under 1¢ each.
+Design notes: `PLAN.md`.
+
+## Measured results (practice set P1 to P5, full suite green, tests/ untouched)
+| Backend | Worker → Strong | Score | Time per bug |
+|---|---|---|---|
+| CAIMEX (`https://api.caimex.ai/v1`) | deepseek-v4-1-flash-1017 → gemini-4-neon | **5/5** | 28 to 90 s |
+| Gemini direct | gemini-3.1-flash-lite → gemini-3.5-flash | **5/5** | 29 to 43 s |
