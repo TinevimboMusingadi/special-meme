@@ -50,6 +50,9 @@ class RunBody(BaseModel):
     bug_dir: str | None = None
     report: str | None = None
     project_dir: str | None = None
+    worker: str | None = None      # optional per-run model overrides (see GET /api/models)
+    strong: str | None = None
+    reviewer: str | None = None
 
 
 @app.post("/api/open")
@@ -123,11 +126,22 @@ def api_run(body: RunBody):
         if not rp:
             raise HTTPException(400, "give bug_dir or report")
         bug = bugs.load_bug_dir(root)
+    try:
+        models = llm.resolve_models(worker=llm.normalise_model(body.worker, "worker"),
+                                    strong=llm.normalise_model(body.strong, "strong"),
+                                    reviewer=llm.normalise_model(body.reviewer, "reviewer"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     rid = orchestrator.new_run_id()
     bus = EventBus(rid)
     RUNS[rid] = {"bus": bus, "result": None, "workspace": None, "bug": bug}
-    threading.Thread(target=orchestrator.run, args=(bug, rid, bus), daemon=True).start()
-    return {"run_id": rid}
+    threading.Thread(target=orchestrator.run, args=(bug, rid, bus, models), daemon=True).start()
+    return {"run_id": rid, "models": {k: models[k] for k in ("worker", "strong", "orchestrator", "reviewer")}}
+
+
+@app.get("/api/models")
+def api_models(refresh: bool = False):
+    return llm.list_models(refresh=refresh)
 
 
 @app.get("/api/runs")
@@ -195,7 +209,7 @@ def api_apply(run_id: str):
 @app.get("/api/config")
 def api_config():
     m = llm.resolve_models()
-    return {"models": {"orchestrator": m["orchestrator"], "worker": m["worker"], "escalate": m["strong"]},
+    return {"models": {"orchestrator": m["orchestrator"], "worker": m["worker"], "escalate": m["strong"], "reviewer": m["reviewer"]},
             "caimex": llm.caimex_ok(), "gemini": llm.gemini_ok(), "note": m["note"],
             "root": str(STATE["root"]) if STATE["root"] else None}
 

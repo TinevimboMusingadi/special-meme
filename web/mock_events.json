@@ -1057,7 +1057,7 @@
    "summary": "Compute the remaining room per block from kWh already bought this month. One line in tokenshop/tariff.py; no test touched. Also fixes the pre-existing failure test_big_first_purchase_all_blocks (same root cause).",
    "root_cause": "units_for_amount() set room = limit, the absolute top of the block, instead of the space left in the block (limit - used). A meter that had already bought 180 kWh got a full 200 kWh of room at the block-2 price, so the second purchase never reached block 3.",
    "diff": "--- a/tokenshop/tariff.py\n+++ b/tokenshop/tariff.py\n@@ -28,7 +28,8 @@ def units_for_amount(amount_usd, bought_this_month_kwh=0):\n             break\n         if limit is not None and used >= limit:\n             continue\n-        room = limit\n+        # room left in this block, not the block's absolute upper limit\n+        room = None if limit is None else limit - used\n         can_buy = money / price\n         take = can_buy if room is None or can_buy <= room else room\n         units += take\n",
-   "report_md": "# FIX_REPORT P5\n\n**Status:** FIXED\n\n## Root cause\nunits_for_amount() set room = limit, the absolute top of the block, instead of the space left in the block (limit - used). A meter that had already bought 180 kWh got a full 200 kWh of room at the block-2 price, so the second purchase never reached block 3.\n\n## Change\nCompute the remaining room per block from kWh already bought this month. One line in tokenshop/tariff.py; no test touched. Also fixes the pre-existing failure test_big_first_purchase_all_blocks (same root cause).\n\n## Evidence\n33/33 tests pass, tests/ sha256 unchanged, probe: units_for_amount('10', 180) == 74.28\n",
+   "report_md": "# FIX_REPORT P5: Second token in a month gives too many units\n\n**Status:** FIXED · **Attempts:** 3 (2 rejected by the gate, then escalated) · **Elapsed:** 40.6 s\n\n## Root cause\n`units_for_amount()` set `room = limit`, the *absolute* top of the block, instead of the space left in the block (`limit - used`). A meter that had already bought 180 kWh got a full 200 kWh of room at the block-2 price, so the second purchase never reached block 3.\n\n## What changed\n- `tokenshop/tariff.py`: compute the remaining room per block from kWh already bought this month.\n- No test was touched (`tests/` sha256 unchanged).\n- Also fixes the pre-existing failure `test_big_first_purchase_all_blocks` (same root cause).\n\n```diff\n-        room = limit\n+        # room left in this block, not the block's absolute upper limit\n+        room = None if limit is None else limit - used\n```\n\n## Why this is the root cause, not a symptom patch\n1. The bug report and the failing test both point at *cumulative* block limits.\n2. Attempt 1 (`room = limit - used`) crashed on the open top block (`limit is None`).\n3. Attempt 2 turned cumulative limits into widths and skipped block 2 for `used = 180`.\n4. The strong model kept `BLOCKS` cumulative and only fixed the room calculation.\n\n## Evidence\n| Check | Result |\n|---|---|\n| Test suite | 33/33 pass |\n| Tests intact | sha256 unchanged |\n| Diff size | 2 changed lines (cap 40) |\n| Probe | `units_for_amount('10', 180) == 74.28` |\n| Reviewer | ACCEPT: root cause, no test gaming |\n",
    "elapsed_s": 40.6
   },
   {
@@ -1067,5 +1067,21 @@
    "name": "DONE",
    "status": "ok"
   }
- ]
+ ],
+ "models": {
+  "worker": [
+   "caimex:deepseek-v4-1-flash-1017",
+   "caimex:qwen-3.5-coder-flash",
+   "gemini:gemini-3.5-flash"
+  ],
+  "strong": [
+   "caimex:gemini-4-neon",
+   "gemini:gemini-3.5-flash"
+  ],
+  "defaults": {
+   "worker": "caimex:deepseek-v4-1-flash-1017",
+   "strong": "caimex:gemini-4-neon",
+   "orchestrator": "caimex:gemini-4-neon"
+  }
+ }
 }

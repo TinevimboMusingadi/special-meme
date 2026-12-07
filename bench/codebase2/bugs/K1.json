@@ -1,0 +1,20 @@
+{
+ "id": "K1",
+ "title": "Evening rush fares are too high",
+ "report": "**From:** Rank marshal, Copacabana rank\n\nSince the till update, adults going from town to Highfield in the evening rush (Tuesday 3 November, 17:15) are charged US$1.30. The peak surcharge is 20%, so the fare should be US$1.20. Off-peak fares are still right.\n",
+ "patch": [
+  {
+   "file": "kombifare/fares.py",
+   "find": "PEAK_SURCHARGE = Decimal(\"0.20\")",
+   "replace": "PEAK_SURCHARGE = Decimal(\"0.30\")"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_K1.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.fares import fare\n\nclass BugK1(unittest.TestCase):\n    def test_evening_peak(self):\n        self.assertEqual(fare('CBD-HIGHFIELD', '2026-11-03T17:15:00+02:00'), Decimal('1.20'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_K1.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.fares import fare\n\nclass HiddenK1(unittest.TestCase):\n    def test_long_route_peak(self):\n        self.assertEqual(fare('CBD-CHITUNGWIZA', '2026-11-03T07:00:00+02:00'), Decimal('1.80'))\n    def test_student_peak(self):\n        self.assertEqual(fare('CBD-HIGHFIELD', '2026-11-03T07:00:00+02:00', student=True), Decimal('0.90'))\n    def test_zig_peak(self):\n        self.assertEqual(fare('CBD-AVONDALE', '2026-11-03T16:30:00+02:00', currency='ZIG', rate='26.8'), Decimal('16'))\n"
+ }
+}

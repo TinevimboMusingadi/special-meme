@@ -16,6 +16,8 @@ _ENV_LOADED = False
 # USD per 1M tokens (in, out). Estimates where not confirmed.
 PRICES = {
     "deepseek-v4-1-flash-1017": (0.42, 0.84),
+    "deepseek-v4-flash": (0.27, 1.10),
+    "glm-5.3-flash": (0.20, 0.80),
     "gemini-4-neon": (3.0, 15.0),
     "gemini-3.1-flash-lite": (0.10, 0.40),
     "gemini-3.5-flash-lite": (0.10, 0.40),
@@ -53,19 +55,97 @@ def gemini_ok():
     return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
 
 
-def resolve_models():
-    """Returns dict worker/strong/orchestrator/note."""
+def resolve_models(worker=None, strong=None, reviewer=None):
+    """Returns dict worker/strong/orchestrator/reviewer/note.
+
+    Small-model-first routing: the orchestrator's PLAN, the Scout and the first Fixer all run on the worker.
+    The strong model is only used for escalation (2 failed gates, or a hard bug) and for review.
+    `worker`/`strong`/`reviewer` override the env defaults for one run (see normalise_model)."""
     load_env()
-    worker = os.environ.get("UNTOUCHED_WORKER", "caimex:deepseek-v4-1-flash-1017")
-    strong = os.environ.get("UNTOUCHED_STRONG", "caimex:gemini-4-neon")
+    worker = worker or os.environ.get("UNTOUCHED_WORKER", "caimex:deepseek-v4-1-flash-1017")
+    strong = strong or os.environ.get("UNTOUCHED_STRONG", "caimex:gemini-4-neon")
+    reviewer = reviewer or os.environ.get("UNTOUCHED_REVIEWER", "")
     note = ""
     if not caimex_ok():
         if worker.startswith("caimex:"):
             worker = "gemini:gemini-3.1-flash-lite"
         if strong.startswith("caimex:"):
             strong = "gemini:gemini-3.5-flash"
+        if reviewer.startswith("caimex:"):
+            reviewer = ""
         note = "CAIMEX_BASE_URL not set: falling back to Gemini direct"
-    return {"worker": worker, "strong": strong, "orchestrator": strong, "note": note}
+    return {"worker": worker, "strong": strong, "orchestrator": worker, "reviewer": reviewer or strong, "note": note}
+
+
+# Chat models measured (or known) to handle tool calling well. The live /v1/models list is intersected with these.
+KNOWN_WORKER = ["deepseek-v4-1-flash-1017", "deepseek-v4-flash", "glm-5.3-flash"]
+KNOWN_STRONG = ["gemini-4-neon"]
+GEMINI_WORKER = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
+GEMINI_STRONG = ["gemini-3.5-flash", "gemini-3.8-flash"]
+EXCLUDE_RX = re.compile(r"tts|transcribe|realtime|embed|rerank|omni|medgemma|qwen3\.5-122b|ollama|whisper|stt|lyria|flux|"
+                        r"moderation|image|live", re.I)
+_MODELS_CACHE = {"t": 0.0, "data": None}
+MODELS_TTL_S = 600
+
+
+def _caimex_model_ids():
+    base = os.environ.get("CAIMEX_BASE_URL", "").rstrip("/")
+    r = httpx.get(base + "/models", headers={"Authorization": "Bearer " + os.environ.get("CAIMEX_API_KEY", "")}, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+    items = data.get("data", []) if isinstance(data, dict) else data
+    out = []
+    for m in items:
+        mid = m.get("id", "")
+        caps = m.get("capabilities") or ["chat"]
+        if mid and "chat" in caps and not EXCLUDE_RX.search(mid):
+            out.append(mid)
+    return out
+
+
+def list_models(refresh=False):
+    """{"worker": [ids], "strong": [ids], "defaults": {...}, "source": ...}; cached for MODELS_TTL_S."""
+    load_env()
+    now = time.time()
+    if not refresh and _MODELS_CACHE["data"] and now - _MODELS_CACHE["t"] < MODELS_TTL_S:
+        return _MODELS_CACHE["data"]
+    worker, strong, source = [], [], []
+    if caimex_ok():
+        try:
+            live = set(_caimex_model_ids())
+            source.append("caimex /v1/models")
+        except Exception as e:
+            live = set(KNOWN_WORKER + KNOWN_STRONG)
+            source.append("caimex (list unavailable: %s)" % _scrub(str(e))[:80])
+        worker += ["caimex:" + m for m in KNOWN_WORKER if m in live]
+        strong += ["caimex:" + m for m in KNOWN_STRONG if m in live]
+    if gemini_ok():
+        worker += ["gemini:" + m for m in GEMINI_WORKER]
+        strong += ["gemini:" + m for m in GEMINI_STRONG]
+        source.append("gemini direct")
+    d = resolve_models()
+    for k, lst in (("worker", worker), ("strong", strong)):
+        if d[k] not in lst:
+            lst.insert(0, d[k])
+    data = {"worker": worker, "strong": strong,
+            "defaults": {k: d[k] for k in ("worker", "strong", "orchestrator", "reviewer")}, "source": ", ".join(source)}
+    _MODELS_CACHE.update(t=now, data=data)
+    return data
+
+
+def normalise_model(mid, role="worker"):
+    """Validate a per-run model override. Accepts a listed id, a bare listed name, or any caimex:/gemini: id.
+    Returns the prefixed id; raises ValueError otherwise."""
+    if not mid:
+        return None
+    mid = str(mid).strip()
+    if re.match(r"^(caimex|gemini):[A-Za-z0-9._/\-]+$", mid):
+        return mid
+    lst = list_models()
+    for cand in lst["worker"] + lst["strong"]:
+        if cand.split(":", 1)[1] == mid:
+            return cand
+    raise ValueError("unknown %s model %r: use one of /api/models or a caimex:/gemini: prefixed id" % (role, mid))
 
 
 class Usage:

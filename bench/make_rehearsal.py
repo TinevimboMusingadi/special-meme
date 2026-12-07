@@ -172,41 +172,56 @@ def apply(proj, patch):
         f.write_text(src.replace(p["find"], p["replace"]), encoding="utf-8")
 
 
-def main():
-    if OUT.exists():
-        shutil.rmtree(OUT)
+def build(bugs, clean, out, copy_project=True, strict=False):
+    """Write out/{bugs,prepared,hidden} (and out/project when copy_project) for `bugs` on the clean project.
+
+    Self-checks every bug: visible + hidden pass on clean; visible fails on bugged. With strict=True also:
+    the bugged project's own suite still passes (only the new test exposes the bug) and hidden fails on bugged."""
+    clean, out = Path(clean), Path(out)
     for sub in ("bugs", "prepared", "hidden"):
-        (OUT / sub).mkdir(parents=True)
-    shutil.copytree(CLEAN, OUT / "project", ignore=shutil.ignore_patterns("__pycache__"))
-    tmp = OUT / "_check"
-    for b in BUGS:
+        if (out / sub).exists():
+            shutil.rmtree(out / sub)
+        (out / sub).mkdir(parents=True)
+    if copy_project:
+        if (out / "project").exists():
+            shutil.rmtree(out / "project")
+        shutil.copytree(clean, out / "project", ignore=shutil.ignore_patterns("__pycache__"))
+    tmp = out / "_check"
+    for b in bugs:
         bid = b["id"]
-        # clean: visible + hidden pass
         if tmp.exists():
             shutil.rmtree(tmp)
-        shutil.copytree(CLEAN, tmp, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(clean, tmp, ignore=shutil.ignore_patterns("__pycache__"))
+        assert run_tests(tmp), bid + ": clean suite fails"
         assert run_tests(tmp, ("test_bug_%s.py" % bid, b["visible"])), bid + ": visible fails on clean"
         assert run_tests(tmp, ("test_hidden_%s.py" % bid, b["hidden"])), bid + ": hidden fails on clean"
-        # bugged: visible fails
         apply(tmp, b["patch"])
         assert not run_tests(tmp, ("test_bug_%s.py" % bid, b["visible"])), bid + ": visible passes on bugged"
+        if strict:
+            assert run_tests(tmp), bid + ": the bugged project's own suite already fails (bug not hidden from it)"
+            assert not run_tests(tmp, ("test_hidden_%s.py" % bid, b["hidden"])), bid + ": hidden passes on bugged"
         shutil.rmtree(tmp)
-        # write prepared folder
-        pd = OUT / "prepared" / bid
-        shutil.copytree(CLEAN, pd / "project", ignore=shutil.ignore_patterns("__pycache__"))
+        pd = out / "prepared" / bid
+        shutil.copytree(clean, pd / "project", ignore=shutil.ignore_patterns("__pycache__"))
         apply(pd / "project", b["patch"])
         footer = FOOTER_NO_TEST if b.get("no_visible_test") else FOOTER.format(id=bid)
         if not b.get("no_visible_test"):
             (pd / "project" / "tests" / ("test_bug_%s.py" % bid)).write_text(b["visible"], encoding="utf-8")
         (pd / "BUG_REPORT.md").write_text("# Bug report %s: %s\n\nBug ID: %s\n\n%s%s" % (bid, b["title"], bid, b["report"], footer),
                                           encoding="utf-8")
-        (OUT / "hidden" / ("test_hidden_%s.py" % bid)).write_text(b["hidden"], encoding="utf-8")
-        (OUT / "bugs" / ("%s.json" % bid)).write_text(json.dumps({
+        (out / "hidden" / ("test_hidden_%s.py" % bid)).write_text(b["hidden"], encoding="utf-8")
+        (out / "bugs" / ("%s.json" % bid)).write_text(json.dumps({
             "id": bid, "title": b["title"], "report": b["report"], "patch": b["patch"],
             "visible_test": None if b.get("no_visible_test") else {"file": "tests/test_bug_%s.py" % bid, "code": b["visible"]},
             "hidden_test": {"file": "tests/test_hidden_%s.py" % bid, "code": b["hidden"]}}, indent=1), encoding="utf-8")
         print("ok", bid, b["title"])
-    print("built %d rehearsal bugs in %s" % (len(BUGS), OUT))
+    print("built %d bugs in %s" % (len(bugs), out))
+
+
+def main():
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    build(BUGS, CLEAN, OUT)
 
 
 if __name__ == "__main__":

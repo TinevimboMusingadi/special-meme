@@ -1,0 +1,25 @@
+{
+ "id": "K4",
+ "title": "Student peak fare rounded down",
+ "report": "**From:** Parents at a Glen View primary school\n\nOur children pay the student fare from town to Mbare in the morning rush (Tuesday 3 November, 07:30). It should be US$0.50: US$0.50 plus 20% peak is US$0.60, less 25% student discount is US$0.45, and cash fares are rounded half up to 10 cents. The till asks for US$0.40, so conductors and children argue every morning.\n",
+ "patch": [
+  {
+   "file": "kombifare/money.py",
+   "find": "from decimal import Decimal, ROUND_HALF_UP\n",
+   "replace": "from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP\n"
+  },
+  {
+   "file": "kombifare/money.py",
+   "find": "quantize(ONE, rounding=ROUND_HALF_UP) * step",
+   "replace": "quantize(ONE, rounding=ROUND_HALF_EVEN) * step"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_K4.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.fares import fare\n\nclass BugK4(unittest.TestCase):\n    def test_student_peak(self):\n        self.assertEqual(fare('CBD-MBARE', '2026-11-03T07:30:00+02:00', student=True), Decimal('0.50'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_K4.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.money import round_cash, round_to_step\n\nclass HiddenK4(unittest.TestCase):\n    def test_zig_half_up(self):\n        self.assertEqual(round_cash('12.5', 'ZIG'), Decimal('13'))\n    def test_usd_half_up(self):\n        self.assertEqual(round_cash('0.25', 'USD'), Decimal('0.30'))\n    def test_helper(self):\n        self.assertEqual(round_to_step('0.65', '0.10'), Decimal('0.70'))\n"
+ }
+}

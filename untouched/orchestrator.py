@@ -1,11 +1,13 @@
 """Plain-code state machine: INDEX -> BASELINE -> PLAN -> SCOUT -> FIX (cascade) -> VERIFY -> REVIEW -> DONE."""
 import json
+import re
 import time
 import traceback
 import uuid
 from pathlib import Path
 
 from . import RUNS_DIR, agents, detect, indexer, llm, sanitize
+from . import report as fix_report
 from .events import RUNS, EventBus
 from .sandbox import Workspace
 
@@ -24,6 +26,33 @@ def template_brief(report, test_files, files, markers):
             "Static markers:\n%s" % (", ".join(test_files) or "see run_tests", ", ".join(files) or "search the source", mk))
 
 
+HARD_FAILING = 3     # more failing tests than this => start the Fixer on the strong model
+HARD_MODULES = 3     # the report names at least this many project modules => start strong
+
+
+def assess_difficulty(report, base, idx):
+    """Cheap, deterministic difficulty heuristic. Returns (hard: bool, reasons: [str], modules: [str])."""
+    reasons = []
+    nfail = (base.get("failed") or 0) + (base.get("errors") or 0)
+    if nfail > HARD_FAILING:
+        reasons.append("%d failing tests at baseline (> %d)" % (nfail, HARD_FAILING))
+    mods = []
+    low = report.lower()
+    for f in idx.get("files", []):
+        path = f["path"]
+        if f.get("protected") or not path.endswith(".py") or path.endswith("__init__.py"):
+            continue
+        stem = path.rsplit("/", 1)[-1][:-3].lower()
+        pkg = path[:-3].replace("/", ".").lower()
+        # explicit references only (file name, dotted path, slash path or `stem`), so plain words like "report" don't count
+        refs = [stem + ".py", "`%s`" % stem, path[:-3].lower()] + ([pkg] if "." in pkg else [])
+        if any(r in low for r in refs):
+            mods.append(path)
+    if len(mods) >= HARD_MODULES:
+        reasons.append("the report names %d modules (%s)" % (len(mods), ", ".join(mods[:5])))
+    return bool(reasons), reasons, mods
+
+
 def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=True):
     """bug: dict(id,title,report,project_dir). Always ends with a done event. Returns the done event dict."""
     run_id = run_id or new_run_id()
@@ -33,7 +62,9 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
     RUNS.setdefault(run_id, {})["bus"] = bus
     t0 = time.time()
     deadline = t0 + budget_s
-    models = models or llm.resolve_models()
+    models = dict(models or llm.resolve_models())
+    models.setdefault("orchestrator", models["worker"])
+    models.setdefault("reviewer", models["strong"])
     usage = llm.Usage()
     state = {"status": "ERROR", "summary": "", "root_cause": "", "diff": "", "ws": None, "models_used": [], "review": None,
              "tests": None, "fix": ""}
@@ -50,6 +81,11 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
                      (len(flags), "; ".join("%s line %d" % (f["kind"], f["line"]) for f in flags[:5])))
         if models.get("note"):
             bus.emit("message", agent="orchestrator", role="say", text=models["note"])
+        bus.emit("message", agent="orchestrator", role="say",
+                 text="Routing: plan/scout/fix on %s (small, cheap); escalate to %s only after 2 gate failures; "
+                      "review on %s." % (models["worker"], models["strong"], models["reviewer"]),
+                 route={"plan": models["orchestrator"], "scout": models["worker"], "fix": models["worker"],
+                        "escalate": models["strong"], "review": models["reviewer"], "start_strong": False})
 
         # INDEX
         bus.emit("phase", name="INDEX", status="start")
@@ -80,9 +116,18 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
         else:
             bus.emit("phase", name="BASELINE", status="fail", detail="%d failing" % (base["failed"] + base["errors"]))
         test_files, files = agents.suspect_files(ctx, base)
+        hard, hard_reasons, _mods = assess_difficulty(report, base, idx)
+        if hard:
+            bus.emit("message", agent="orchestrator", role="say",
+                     text="Route change: this looks hard (%s), so the Fixer starts on %s directly instead of %s."
+                          % ("; ".join(hard_reasons), models["strong"], models["worker"]),
+                     route={"plan": models["orchestrator"], "scout": models["worker"], "fix": models["strong"],
+                            "escalate": None, "review": models["reviewer"], "start_strong": True, "why": hard_reasons})
 
         # PLAN
         bus.emit("phase", name="PLAN", status="start")
+        bus.emit("delegate", **{"from": "orchestrator", "to": "planner", "model": models["orchestrator"],
+                                "brief": "Write a short delegation brief for the Fixer from the report, baseline and index."})
         try:
             brief = agents.run_planner(ctx, models["orchestrator"], base, files)
             bus.emit("message", agent="orchestrator", role="say", text=brief)
@@ -117,7 +162,7 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
 
         # FIX cascade
         bus.emit("phase", name="FIX", status="start")
-        cascade = [(models["worker"], "fixer"), (models["strong"], "fixer-strong")]
+        cascade = [(models["strong"], "fixer-strong")] if hard else [(models["worker"], "fixer"), (models["strong"], "fixer-strong")]
         result = None
         for i, (model, agent_name) in enumerate(cascade):
             if time.time() > deadline - 20:
@@ -138,10 +183,10 @@ def run(bug, run_id=None, bus=None, models=None, budget_s=BUDGET_S, use_review=T
         if result and result.get("accepted") and use_review and time.time() < deadline - 15:
             bus.emit("phase", name="FIX", status="ok")
             bus.emit("phase", name="REVIEW", status="start")
-            bus.emit("delegate", **{"from": "orchestrator", "to": "reviewer", "model": models["strong"],
+            bus.emit("delegate", **{"from": "orchestrator", "to": "reviewer", "model": models["reviewer"],
                                     "brief": "Fresh context: root cause vs symptom, test gaming, minimality."})
             try:
-                verdict, reason = agents.run_reviewer(ctx, models["strong"])
+                verdict, reason = agents.run_reviewer(ctx, models["reviewer"])
             except Exception as e:
                 verdict, reason = "approve", "reviewer unavailable (%s); gate already passed" % str(e)[:120]
             state["review"] = {"verdict": verdict, "reason": reason}
@@ -195,7 +240,10 @@ def _finish(bus, run_dir, bug, state, usage, t0, models):
         pass
     elapsed = round(time.time() - t0, 1)
     tot = usage.totals()
-    md = _report_md(bug, state, diff, usage, elapsed, models)
+    try:
+        md = _report_md(bug, state, diff, usage, elapsed, models, bus.history, ws)
+    except Exception as e:  # the report must never break the run
+        md = "# Fix report\n\nStatus: %s\n\n(report generation failed: %s)\n\n```diff\n%s\n```\n" % (state["status"], e, diff)
     try:
         (run_dir / "FIX_REPORT.md").write_text(md, encoding="utf-8")
         (run_dir / "patch.diff").write_text(diff if state["status"] == "FIXED" else "", encoding="utf-8")
@@ -210,29 +258,13 @@ def _finish(bus, run_dir, bug, state, usage, t0, models):
     bus.emit("phase", name="DONE", status="ok" if state["status"] in ("FIXED", "ALREADY_PASSING") else "fail")
     ev = bus.emit("done", status=state["status"], summary=state["summary"], root_cause=state["root_cause"],
                   diff=diff if state["status"] == "FIXED" else "", report_md=md, elapsed_s=elapsed, usage=tot,
-                  models_used=state["models_used"], run_dir=str(run_dir))
+                  models_used=state["models_used"], run_dir=str(run_dir), review=state["review"],
+                  usage_by_model=list(usage.by_model.values()),
+                  models={k: models.get(k) for k in ("worker", "strong", "orchestrator", "reviewer")})
     (run_dir / "events.jsonl").write_text(bus.to_jsonl(), encoding="utf-8")
     RUNS.setdefault(bus.run_id, {})["result"] = ev
     return ev
 
 
-def _report_md(bug, state, diff, usage, elapsed, models):
-    lines = ["# Fix report: %s" % (bug.get("title") or bug.get("id", "bug")), "",
-             "- **Status:** %s" % state["status"], "- **Bug:** %s" % bug.get("id", ""),
-             "- **Project:** `%s`" % bug.get("project_dir", ""), "- **Elapsed:** %.1f s" % elapsed,
-             "- **Models used:** %s" % (", ".join(state["models_used"]) or "-"),
-             "- **Worker / strong:** %s / %s" % (models.get("worker"), models.get("strong")), ""]
-    if models.get("note"):
-        lines += ["> %s" % models["note"], ""]
-    lines += ["## Root cause", "", state.get("root_cause") or "-", "", "## Fix", "", state.get("fix") or state.get("summary") or "-", ""]
-    if state.get("review"):
-        lines += ["## Review", "", "**%s**: %s" % (state["review"]["verdict"], state["review"]["reason"]), ""]
-    t = state.get("tests")
-    if t:
-        lines += ["## Verification", "", "- Suite: %d/%d passed" % (t["passed"], t["total"]),
-                  "- Protected test files: unchanged (sha256)", "- Probe ran after the last edit", ""]
-    lines += ["## Patch", "", "```diff", diff.strip() or "(none)", "```", "", "## Usage", ""]
-    for u in usage.by_model.values():
-        lines.append("- %s: %d calls, %d in / %d out tokens, ~$%.4f" % (u["model"], u["calls"], u["tokens_in"], u["tokens_out"], u["cost_usd"]))
-    lines += ["", "The original project is unchanged until the patch is applied."]
-    return "\n".join(lines) + "\n"
+def _report_md(bug, state, diff, usage, elapsed, models, history=None, ws=None):
+    return fix_report.build(bug, state, diff, usage, elapsed, models, history, ws)

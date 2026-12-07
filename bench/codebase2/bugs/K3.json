@@ -1,0 +1,20 @@
+{
+ "id": "K3",
+ "title": "Routes typed in small letters are rejected",
+ "report": "**From:** Conductors' WhatsApp group\n\nThe new tills send the route in small letters, like `cbd-mbare` or `cbd to highfield`. The fare screen then fails with `UnknownRoute: unknown route: cbd-mbare`. Typed in capitals it works. A route that does not exist, like town to Beitbridge, must still be refused.\n",
+ "patch": [
+  {
+   "file": "kombifare/routes.py",
+   "find": "s = str(name).strip().upper()",
+   "replace": "s = str(name).strip()"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_K3.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.routes import route_distance\n\nclass BugK3(unittest.TestCase):\n    def test_lower_case(self):\n        self.assertEqual(route_distance('cbd-mbare'), Decimal('5.0'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_K3.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.routes import UnknownRoute, normalise_route, route_distance\n\nclass HiddenK3(unittest.TestCase):\n    def test_to_word(self):\n        self.assertEqual(normalise_route(' cbd to highfield '), 'CBD-HIGHFIELD')\n    def test_mixed_reverse(self):\n        self.assertEqual(route_distance('Highfield _- mbare'), Decimal('7.3'))\n    def test_unknown(self):\n        with self.assertRaises(UnknownRoute):\n            route_distance('cbd-beitbridge')\n"
+ }
+}

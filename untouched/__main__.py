@@ -44,11 +44,16 @@ def _printer(ev):
         print(("%6.1f %-13s %s" % (t, a[:13], s)).encode("ascii", "replace").decode(), flush=True)
 
 
+def _models(args):
+    return llm.resolve_models(worker=llm.normalise_model(args.worker, "worker"), strong=llm.normalise_model(args.strong, "strong"),
+                              reviewer=llm.normalise_model(args.reviewer, "reviewer"))
+
+
 def cmd_run(args):
     bug = bugs.load_bug_dir(args.bug_dir)
     rid = orchestrator.new_run_id()
     bus = EventBus(rid, sink=None if args.quiet else _printer)
-    ev = orchestrator.run(bug, rid, bus)
+    ev = orchestrator.run(bug, rid, bus, _models(args))
     print("report: %s" % (Path(ev["run_dir"]) / "FIX_REPORT.md"))
     return 0 if ev["status"] in ("FIXED", "ALREADY_PASSING") else (2 if ev["status"] == "ERROR" else 1)
 
@@ -59,13 +64,15 @@ def cmd_eval(args):
     if args.only:
         dirs = [d for d in dirs if d.name in args.only.split(",")]
     rows = []
+    models = _models(args)
+    print("models: worker=%s strong=%s reviewer=%s" % (models["worker"], models["strong"], models["reviewer"]), flush=True)
     for d in dirs:
         bug = bugs.load_bug_dir(d)
         h_before = guards.hash_protected(bug["project_dir"])
         rid = orchestrator.new_run_id() + "-" + d.name
         bus = EventBus(rid, sink=_printer if args.verbose else None)
         print("--- %s: %s" % (d.name, bug["title"]), flush=True)
-        ev = orchestrator.run(bug, rid, bus)
+        ev = orchestrator.run(bug, rid, bus, models)
         h_after = guards.hash_protected(bug["project_dir"])
         # independent re-check: apply patch to a fresh copy and run the suite
         from .sandbox import Workspace
@@ -84,12 +91,18 @@ def cmd_eval(args):
         row = {"bug": d.name, "status": ev["status"], "verified": ok_suite, "tests_untouched": h_before == h_after,
                "elapsed_s": ev["elapsed_s"], "models": ",".join(ev.get("models_used", [])), "calls": u.get("calls"),
                "tokens_in": u.get("tokens_in"), "tokens_out": u.get("tokens_out"), "cost_usd": u.get("cost_usd"),
+               "review": (ev.get("review") or {}).get("verdict"),
+               "by_model": {u["model"]: {"calls": u["calls"], "tokens_in": u["tokens_in"], "tokens_out": u["tokens_out"],
+                                         "cost_usd": u["cost_usd"]} for u in ev.get("usage_by_model", [])},
                "root_cause": (ev.get("root_cause") or ev.get("summary") or "")[:160]}
         rows.append(row)
-        print("    %s verified=%s elapsed=%ss models=%s tokens=%s/%s" % (row["status"], ok_suite, row["elapsed_s"], row["models"],
-                                                                     row["tokens_in"], row["tokens_out"]), flush=True)
+        print("    %s verified=%s elapsed=%ss fixer=%s review=%s tokens=%s/%s cost=$%s" % (
+            row["status"], ok_suite, row["elapsed_s"], row["models"], row["review"], row["tokens_in"], row["tokens_out"],
+            row["cost_usd"]), flush=True)
     fixed = sum(1 for r in rows if r["status"] == "FIXED" and r["verified"])
     print("\n%d/%d fixed and verified" % (fixed, len(rows)))
+    print("total cost: $%.4f, %d tokens" % (sum(r["cost_usd"] or 0 for r in rows),
+                                           sum((r["tokens_in"] or 0) + (r["tokens_out"] or 0) for r in rows)))
     out = Path(orchestrator.RUNS_DIR) / ("eval-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(rows, indent=2), encoding="utf-8")
@@ -130,6 +143,10 @@ def main(argv=None):
     e.add_argument("bench")
     e.add_argument("--only", default="")
     e.add_argument("-v", "--verbose", action="store_true")
+    for sp in (r, e):
+        sp.add_argument("--worker", default=None, help="small model for plan/scout/fix (default UNTOUCHED_WORKER)")
+        sp.add_argument("--strong", default=None, help="escalation model (default UNTOUCHED_STRONG)")
+        sp.add_argument("--reviewer", default=None, help="review model (default UNTOUCHED_REVIEWER or strong)")
     a = p.parse_args(argv)
     try:
         return {"serve": cmd_serve, "run": cmd_run, "eval": cmd_eval}[a.cmd](a)

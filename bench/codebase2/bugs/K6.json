@@ -1,0 +1,17 @@
+{
+ "id": "K6",
+ "title": "Saturday morning charged as peak (no test yet)",
+ "report": "**From:** Mai Chipo, a passenger\n\nOn Saturday 7 November at 07:30 I was charged US$1.20 from town to Highfield. The conductor said it is peak time. The board at the rank says peak is Monday to Friday only, and on Sunday the same trip was US$1.00 as it should be.\n",
+ "patch": [
+  {
+   "file": "kombifare/timeutil.py",
+   "find": "if dt.weekday() >= 5:",
+   "replace": "if dt.weekday() > 5:"
+  }
+ ],
+ "visible_test": null,
+ "hidden_test": {
+  "file": "tests/test_hidden_K6.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.timeutil import is_peak\n\nclass HiddenK6(unittest.TestCase):\n    def test_saturday_evening(self):\n        self.assertFalse(is_peak('2026-11-07T17:00:00+02:00'))\n    def test_saturday_utc(self):\n        self.assertFalse(is_peak('2026-11-07T05:30:00Z'))\n    def test_friday_still_peak(self):\n        self.assertTrue(is_peak('2026-11-06T07:30:00+02:00'))\n"
+ }
+}

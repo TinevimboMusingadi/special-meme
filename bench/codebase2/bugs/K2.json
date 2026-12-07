@@ -1,0 +1,20 @@
+{
+ "id": "K2",
+ "title": "CBD to Mbare charged as a long trip",
+ "report": "**Ticket #2291**\n\nPassengers from Mbare complain that town to Mbare now costs US$1.00 off-peak. The route is exactly 5.0 km and the board at the rank says US$0.50 for trips up to and including 5 km. Town to Avondale (4.2 km) is still US$0.50.\n",
+ "patch": [
+  {
+   "file": "kombifare/routes.py",
+   "find": "if limit is None or km <= limit:",
+   "replace": "if limit is None or km < limit:"
+  }
+ ],
+ "visible_test": {
+  "file": "tests/test_bug_K2.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.fares import fare\n\nclass BugK2(unittest.TestCase):\n    def test_five_km(self):\n        self.assertEqual(fare('CBD-MBARE', '2026-11-03T11:00:00+02:00'), Decimal('0.50'))\n"
+ },
+ "hidden_test": {
+  "file": "tests/test_hidden_K2.py",
+  "code": "import unittest\nfrom datetime import date\nfrom decimal import Decimal\n\nfrom kombifare.routes import band_fare\nfrom kombifare.fares import fare\n\nclass HiddenK2(unittest.TestCase):\n    def test_band_edges(self):\n        self.assertEqual(band_fare('15'), Decimal('1.00'))\n        self.assertEqual(band_fare('30'), Decimal('1.50'))\n        self.assertEqual(band_fare('5.01'), Decimal('1.00'))\n    def test_budiriro(self):\n        self.assertEqual(fare('CBD-BUDIRIRO', '2026-11-03T11:00:00+02:00'), Decimal('1.00'))\n"
+ }
+}
